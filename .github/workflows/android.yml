@@ -66,7 +66,7 @@ jobs:
           echo "- **SHA-1:** \`$SHA1_FINGERPRINT\`" >> $GITHUB_STEP_SUMMARY
           echo "- **SHA-256:** \`$SHA256_FINGERPRINT\`" >> $GITHUB_STEP_SUMMARY
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
       - name: Build web app and sync Android project
         run: npm run android:sync
       - name: Build debug APK

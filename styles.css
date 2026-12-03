@@ -366,6 +366,98 @@ body {
   outline: none;
 }
 
+.icon-btn.icon-btn-active {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.quick-search-bar {
+  padding: 0 12px 6px;
+  background: var(--md-surface);
+}
+
+.quick-search-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--md-surface-container-high);
+  border: 1.5px solid var(--md-outline-variant);
+  border-radius: 22px;
+  padding: 4px 8px 4px 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.quick-search-input-wrap:focus-within {
+  border-color: var(--md-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-primary) 20%, transparent);
+}
+
+.quick-search-icon {
+  flex: 0 0 auto;
+  color: var(--md-on-surface-variant);
+}
+
+.quick-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--md-on-surface);
+  font-size: 0.9rem;
+  padding: 6px 4px;
+  outline: none;
+}
+
+.quick-search-input::placeholder {
+  color: var(--md-on-surface-variant);
+  opacity: 0.8;
+}
+
+.quick-add-inline-btn {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 14px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quick-search-scope-btn {
+  flex: 0 0 auto;
+  border: 1px solid var(--md-outline-variant);
+  border-radius: 14px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quick-search-clear-btn {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.quick-search-clear-btn:hover {
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+}
+
 .tabs-wrapper {
   position: relative;
   z-index: 19;
@@ -455,8 +547,8 @@ body {
   pointer-events: none;
 }
 
-/* For computer screen or hover devices, show < & > scroll buttons when tabs overflow */
-@media (min-width: 600px), (hover: hover) and (pointer: fine) {
+/* Show < & > scroll buttons only on mouse/hover devices (e.g. Windows PC / desktop PWA) when tabs overflow */
+@media (hover: hover) and (pointer: fine) {
   .tabs-wrapper.has-overflow .tab-scroll-btn {
     display: grid;
   }
@@ -609,6 +701,8 @@ body.dragging-task-mode {
 
 .tab-ghost-preview {
   position: fixed;
+  left: 0;
+  top: 0;
   z-index: 10001;
   pointer-events: none;
   border-radius: 20px;
@@ -622,11 +716,10 @@ body.dragging-task-mode {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transform: scale(1.08) rotate(1.5deg);
   transform-origin: center center;
   opacity: 0.98;
   white-space: nowrap;
-  will-change: left, top, transform;
+  will-change: transform;
 }
 
 .tab.active {

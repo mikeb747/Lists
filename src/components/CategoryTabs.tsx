@@ -12,13 +12,14 @@ export const CategoryTabs: React.FC = () => {
     reorderCategories,
   } = usePlanner();
 
-  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [hasOverflow, setHasOverflow] = useState(false);
   const [dragOrder, setDragOrder] = useState<Category[]>([]);
   const [draggingCategoryId, setDraggingCategoryId] = useState<string | null>(null);
   const [armedCategoryId, setArmedCategoryId] = useState<string | null>(null);
+
   const dragOrderRef = useRef<Category[]>([]);
   const draggingCategoryIdRef = useRef<string | null>(null);
   const armedCategoryIdRef = useRef<string | null>(null);
@@ -34,13 +35,11 @@ export const CategoryTabs: React.FC = () => {
   const scrollVelocityRef = useRef(0);
   const momentumFrameRef = useRef<number | null>(null);
   const pointerIdRef = useRef<number | null>(null);
-  const pointerMoveListenerRef = useRef<((event: PointerEvent) => void) | null>(null);
-  const pointerEndListenerRef = useRef<((event: PointerEvent) => void) | null>(null);
   const tabElementRef = useRef<HTMLElement | null>(null);
   const ghostRef = useRef<HTMLElement | null>(null);
   const pointerXRef = useRef(0);
   const pointerYRef = useRef(0);
-  const edgeScrollIntervalRef = useRef<number | null>(null);
+  const edgeScrollFrameRef = useRef<number | null>(null);
   const grabOffsetRef = useRef({ x: 0, y: 0 });
   const isScrollingTabsRef = useRef(false);
   const suppressClickRef = useRef(false);
@@ -56,6 +55,13 @@ export const CategoryTabs: React.FC = () => {
       momentumFrameRef.current = null;
     }
     scrollVelocityRef.current = 0;
+  };
+
+  const stopEdgeAutoScroll = () => {
+    if (edgeScrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(edgeScrollFrameRef.current);
+      edgeScrollFrameRef.current = null;
+    }
   };
 
   const checkScroll = () => {
@@ -74,21 +80,27 @@ export const CategoryTabs: React.FC = () => {
     return () => window.removeEventListener('resize', checkScroll);
   }, [categories, dragOrder]);
 
+  useEffect(() => {
+    if (!tabsRef.current) return;
+    const activeBtn = tabsRef.current.querySelector<HTMLButtonElement>(
+      `button.tab[data-tab="${CSS.escape(settings.activeTab)}"]`
+    );
+    if (!activeBtn) return;
+    const navRect = tabsRef.current.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    if (btnRect.left < navRect.left + 20 || btnRect.right > navRect.right - 20) {
+      const targetOffset =
+        activeBtn.offsetLeft - tabsRef.current.clientWidth / 2 + activeBtn.offsetWidth / 2;
+      tabsRef.current.scrollTo({ left: Math.max(0, targetOffset), behavior: 'smooth' });
+    }
+  }, [settings.activeTab]);
+
   useEffect(
     () => () => {
       stopMomentumScroll();
+      stopEdgeAutoScroll();
       if (dragActivationTimerRef.current) window.clearTimeout(dragActivationTimerRef.current);
       if (tabOptionsTimerRef.current) window.clearTimeout(tabOptionsTimerRef.current);
-      if (edgeScrollIntervalRef.current !== null) {
-        window.clearInterval(edgeScrollIntervalRef.current);
-      }
-      if (pointerMoveListenerRef.current) {
-        window.removeEventListener('pointermove', pointerMoveListenerRef.current);
-      }
-      if (pointerEndListenerRef.current) {
-        window.removeEventListener('pointerup', pointerEndListenerRef.current);
-        window.removeEventListener('pointercancel', pointerEndListenerRef.current);
-      }
       ghostRef.current?.remove();
       document.body.classList.remove('dragging-tab-mode');
     },
@@ -105,13 +117,8 @@ export const CategoryTabs: React.FC = () => {
     tabsRef.current?.scrollBy({ left: 220, behavior: 'smooth' });
   };
 
-  const isTabCompact = (tabId: string) => {
-    return Boolean(settings.compactTabs?.[tabId]);
-  };
-
-  const isTabHiddenFromTasks = (tabId: string) => {
-    return Boolean(settings.hiddenFromTasksTabs?.[tabId]);
-  };
+  const isTabCompact = (tabId: string) => Boolean(settings.compactTabs?.[tabId]);
+  const isTabHiddenFromTasks = (tabId: string) => Boolean(settings.hiddenFromTasksTabs?.[tabId]);
 
   const getTabColor = (category: Category) => {
     if (settings.tabColors?.[category.id]) return settings.tabColors[category.id];
@@ -135,6 +142,42 @@ export const CategoryTabs: React.FC = () => {
     }
   };
 
+  const updateGhostTransform = (clientX: number, clientY: number) => {
+    const ghost = ghostRef.current;
+    if (!ghost) return;
+    const x = clientX - grabOffsetRef.current.x;
+    const y = clientY - grabOffsetRef.current.y;
+    ghost.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.08) rotate(1.5deg)`;
+  };
+
+  const updateDraggedTabOrder = (clientX: number) => {
+    const activeDragId = draggingCategoryIdRef.current;
+    const tabs = tabsRef.current;
+    if (!activeDragId || !tabs) return;
+
+    const currentOrder = dragOrderRef.current;
+    const remaining = currentOrder.filter((category) => category.id !== activeDragId);
+    const buttons = tabs.querySelectorAll<HTMLButtonElement>('[data-user-category="true"]');
+    let insertionIndex = remaining.length;
+    for (let i = 0; i < remaining.length; i++) {
+      const button = Array.from(buttons).find(
+        (candidate) => candidate.dataset.tab === remaining[i].id
+      );
+      if (button && clientX < button.getBoundingClientRect().left + button.offsetWidth / 2) {
+        insertionIndex = i;
+        break;
+      }
+    }
+    const dragged = currentOrder.find((category) => category.id === activeDragId);
+    if (dragged) {
+      remaining.splice(insertionIndex, 0, dragged);
+      if (remaining.some((category, index) => category.id !== currentOrder[index]?.id)) {
+        dragOrderRef.current = remaining;
+        setDragOrder(remaining);
+      }
+    }
+  };
+
   const startTabDrag = (categoryId: string, currentX?: number, currentY?: number) => {
     const tab = tabElementRef.current;
     if (!tab || pointerIdRef.current === null) return;
@@ -151,24 +194,40 @@ export const CategoryTabs: React.FC = () => {
       x: Math.min(Math.max(pointerStartPosRef.current.x - rect.left, 8), rect.width - 8),
       y: Math.min(Math.max(pointerStartPosRef.current.y - rect.top, 8), rect.height - 8),
     };
-    ghost.style.left = `${activeX - grabOffsetRef.current.x}px`;
-    ghost.style.top = `${activeY - grabOffsetRef.current.y}px`;
     document.body.appendChild(ghost);
     ghostRef.current = ghost;
+    updateGhostTransform(activeX, activeY);
+
     dragOrderRef.current = [...categories];
     setDragOrder(dragOrderRef.current);
     draggingCategoryIdRef.current = categoryId;
     setDraggingCategoryId(categoryId);
     suppressClickRef.current = true;
     document.body.classList.add('dragging-tab-mode');
-    edgeScrollIntervalRef.current = window.setInterval(() => {
+
+    const stepEdgeScroll = () => {
       const tabs = tabsRef.current;
-      if (!tabs) return;
+      if (!tabs || !draggingCategoryIdRef.current) {
+        edgeScrollFrameRef.current = null;
+        return;
+      }
       const bounds = tabs.getBoundingClientRect();
-      if (pointerXRef.current < bounds.left + 40) tabs.scrollLeft -= 10;
-      else if (pointerXRef.current > bounds.right - 40) tabs.scrollLeft += 10;
-      checkScroll();
-    }, 16);
+      let scrolled = false;
+      if (pointerXRef.current < bounds.left + 44) {
+        tabs.scrollLeft -= 8;
+        scrolled = true;
+      } else if (pointerXRef.current > bounds.right - 44) {
+        tabs.scrollLeft += 8;
+        scrolled = true;
+      }
+      if (scrolled) {
+        updateDraggedTabOrder(pointerXRef.current);
+        checkScroll();
+      }
+      edgeScrollFrameRef.current = window.requestAnimationFrame(stepEdgeScroll);
+    };
+    stopEdgeAutoScroll();
+    edgeScrollFrameRef.current = window.requestAnimationFrame(stepEdgeScroll);
   };
 
   const startMomentumScroll = () => {
@@ -197,7 +256,6 @@ export const CategoryTabs: React.FC = () => {
       currentTabs.scrollLeft = nextScroll;
       checkScroll();
 
-      // Exponential friction decay tuned for smooth touch flicks
       scrollVelocityRef.current *= Math.pow(0.94, dt / 16);
 
       if (
@@ -217,6 +275,16 @@ export const CategoryTabs: React.FC = () => {
   const finishTabGesture = (pointerId: number, cancelled = false) => {
     if (pointerIdRef.current !== pointerId) return;
     clearPressTimers();
+    stopEdgeAutoScroll();
+
+    if (tabsRef.current) {
+      try {
+        if (tabsRef.current.hasPointerCapture(pointerId)) {
+          tabsRef.current.releasePointerCapture(pointerId);
+        }
+      } catch {}
+    }
+
     if (draggingCategoryIdRef.current) {
       const reordered = [...dragOrderRef.current];
       draggingCategoryIdRef.current = null;
@@ -224,147 +292,30 @@ export const CategoryTabs: React.FC = () => {
       dragOrderRef.current = [];
       setDragOrder([]);
       document.body.classList.remove('dragging-tab-mode');
-      if (edgeScrollIntervalRef.current !== null) {
-        window.clearInterval(edgeScrollIntervalRef.current);
-        edgeScrollIntervalRef.current = null;
-      }
       ghostRef.current?.remove();
       ghostRef.current = null;
       void reorderCategories(reordered);
     } else if (isScrollingTabsRef.current && !cancelled) {
       startMomentumScroll();
     }
+
     armedCategoryIdRef.current = null;
     setArmedCategoryId(null);
-    if (pointerMoveListenerRef.current) {
-      window.removeEventListener('pointermove', pointerMoveListenerRef.current);
-      pointerMoveListenerRef.current = null;
-    }
-    if (pointerEndListenerRef.current) {
-      window.removeEventListener('pointerup', pointerEndListenerRef.current);
-      window.removeEventListener('pointercancel', pointerEndListenerRef.current);
-      pointerEndListenerRef.current = null;
-    }
     pointerIdRef.current = null;
     tabElementRef.current = null;
     isScrollingTabsRef.current = false;
   };
 
-  const handlePointerMove = (pointerId: number, clientX: number, clientY: number) => {
-    if (pointerIdRef.current !== pointerId) return;
-    const now = performance.now();
-    const stepX = clientX - lastPointerXRef.current;
-    const dt = now - lastPointerTimeRef.current;
-    lastPointerXRef.current = clientX;
-    lastPointerTimeRef.current = now;
-    pointerXRef.current = clientX;
-    pointerYRef.current = clientY;
-
-    const deltaX = clientX - pointerStartPosRef.current.x;
-    const deltaY = clientY - pointerStartPosRef.current.y;
-
-    // If short press-and-hold has picked up the tab, begin dragging as soon as finger moves > 5px
-    if (!draggingCategoryIdRef.current && armedCategoryIdRef.current) {
-      const moveFromPickup = Math.hypot(
-        clientX - armedAnchorPosRef.current.x,
-        clientY - armedAnchorPosRef.current.y
-      );
-      if (moveFromPickup > 5) {
-        const categoryId = armedCategoryIdRef.current;
-        armedCategoryIdRef.current = null;
-        setArmedCategoryId(null);
-        if (tabOptionsTimerRef.current) {
-          window.clearTimeout(tabOptionsTimerRef.current);
-          tabOptionsTimerRef.current = null;
-        }
-        startTabDrag(categoryId, clientX, clientY);
-      }
-    }
-
-    const activeDragId = draggingCategoryIdRef.current;
-    if (activeDragId) {
-      if (tabOptionsTimerRef.current) {
-        window.clearTimeout(tabOptionsTimerRef.current);
-        tabOptionsTimerRef.current = null;
-      }
-      const ghost = ghostRef.current;
-      if (ghost) {
-        ghost.style.left = `${clientX - grabOffsetRef.current.x}px`;
-        ghost.style.top = `${clientY - grabOffsetRef.current.y}px`;
-      }
-
-      const tabs = tabsRef.current;
-      if (tabs) {
-        const currentOrder = dragOrderRef.current;
-        const remaining = currentOrder.filter((category) => category.id !== activeDragId);
-        const buttons = tabs.querySelectorAll<HTMLButtonElement>('[data-user-category="true"]');
-        let insertionIndex = remaining.length;
-        for (let i = 0; i < remaining.length; i++) {
-          const button = Array.from(buttons).find(
-            (candidate) => candidate.dataset.tab === remaining[i].id
-          );
-          if (button && clientX < button.getBoundingClientRect().left + button.offsetWidth / 2) {
-            insertionIndex = i;
-            break;
-          }
-        }
-        const dragged = currentOrder.find((category) => category.id === activeDragId);
-        if (dragged) {
-          remaining.splice(insertionIndex, 0, dragged);
-          if (remaining.some((category, index) => category.id !== currentOrder[index]?.id)) {
-            dragOrderRef.current = remaining;
-            setDragOrder(remaining);
-          }
-        }
-      }
-      checkScroll();
-      return;
-    }
-
-    // Before short-hold pickup triggers: start 1:1 horizontal tab bar sliding as soon as finger slides > 5px
-    if (!isScrollingTabsRef.current && !armedCategoryIdRef.current) {
-      if (Math.abs(deltaX) > 5 && Math.abs(deltaX) >= Math.abs(deltaY)) {
-        clearPressTimers();
-        armedCategoryIdRef.current = null;
-        setArmedCategoryId(null);
-        suppressClickRef.current = true;
-        isScrollingTabsRef.current = true;
-        // Align virtualScrollLeft so the first frame reflects the exact displacement from touch start
-        virtualScrollLeftRef.current = pointerStartScrollLeftRef.current - deltaX + stepX;
-      } else if (Math.abs(deltaY) > 14) {
-        clearPressTimers();
-        armedCategoryIdRef.current = null;
-        setArmedCategoryId(null);
-      }
-    }
-
-    if (isScrollingTabsRef.current) {
-      if (dt > 0) {
-        const instantVelocity = stepX / dt;
-        scrollVelocityRef.current = scrollVelocityRef.current * 0.35 + instantVelocity * 0.65;
-      }
-      if (tabsRef.current) {
-        const maxScroll = Math.max(0, tabsRef.current.scrollWidth - tabsRef.current.clientWidth);
-        const nextScroll = Math.max(
-          0,
-          Math.min(maxScroll, virtualScrollLeftRef.current - stepX)
-        );
-        virtualScrollLeftRef.current = nextScroll;
-        tabsRef.current.scrollLeft = nextScroll;
-      }
-      checkScroll();
-    }
-  };
-
-  const handlePointerDown = (
-    tabId: string | null,
-    isUserCategory: boolean,
-    e: React.PointerEvent<HTMLElement>,
-    canOpenOptions = true
-  ) => {
+  const handleNavPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || !e.isPrimary || pointerIdRef.current !== null) return;
     stopMomentumScroll();
     clearPressTimers();
+
+    const targetButton = (e.target as HTMLElement).closest<HTMLButtonElement>('button.tab');
+    const tabId = targetButton?.dataset.tab ?? null;
+    const isUserCategory = targetButton?.dataset.userCategory === 'true';
+    const canOpenOptions = Boolean(tabId && tabId !== 'add');
+
     const currentScrollLeft = tabsRef.current?.scrollLeft ?? 0;
     pointerStartPosRef.current = { x: e.clientX, y: e.clientY };
     pointerXRef.current = e.clientX;
@@ -376,7 +327,9 @@ export const CategoryTabs: React.FC = () => {
     isScrollingTabsRef.current = false;
     suppressClickRef.current = false;
     pointerIdRef.current = e.pointerId;
-    tabElementRef.current = e.currentTarget;
+    tabElementRef.current = targetButton;
+
+    // Capture pointer on the stable <nav> container so reordering child <button> elements never breaks capture
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -418,28 +371,105 @@ export const CategoryTabs: React.FC = () => {
         openCategoryActions(tabId);
       }, longHoldMs);
     }
-
-    pointerMoveListenerRef.current = (event) => {
-      if (pointerIdRef.current !== event.pointerId) return;
-      if (event.cancelable) event.preventDefault();
-      handlePointerMove(event.pointerId, event.clientX, event.clientY);
-    };
-    window.addEventListener('pointermove', pointerMoveListenerRef.current, { passive: false });
-    pointerEndListenerRef.current = (event) =>
-      finishTabGesture(event.pointerId, event.type === 'pointercancel');
-    window.addEventListener('pointerup', pointerEndListenerRef.current);
-    window.addEventListener('pointercancel', pointerEndListenerRef.current);
   };
 
-  const handlePointerUp = (e: React.PointerEvent) =>
-    finishTabGesture(e.pointerId, e.type === 'pointercancel');
+  const handleNavPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    const { clientX, clientY } = e;
+    const now = performance.now();
+    const stepX = clientX - lastPointerXRef.current;
+    const dt = now - lastPointerTimeRef.current;
+    lastPointerXRef.current = clientX;
+    lastPointerTimeRef.current = now;
+    pointerXRef.current = clientX;
+    pointerYRef.current = clientY;
 
-  const handleTabClick = (tabId: string) => {
+    const deltaX = clientX - pointerStartPosRef.current.x;
+    const deltaY = clientY - pointerStartPosRef.current.y;
+
+    // Once short press-and-hold has picked up the tab, begin dragging as soon as finger moves > 5px
+    if (!draggingCategoryIdRef.current && armedCategoryIdRef.current) {
+      const moveFromPickup = Math.hypot(
+        clientX - armedAnchorPosRef.current.x,
+        clientY - armedAnchorPosRef.current.y
+      );
+      if (moveFromPickup > 5) {
+        const categoryId = armedCategoryIdRef.current;
+        armedCategoryIdRef.current = null;
+        setArmedCategoryId(null);
+        if (tabOptionsTimerRef.current) {
+          window.clearTimeout(tabOptionsTimerRef.current);
+          tabOptionsTimerRef.current = null;
+        }
+        startTabDrag(categoryId, clientX, clientY);
+      }
+    }
+
+    if (draggingCategoryIdRef.current) {
+      if (tabOptionsTimerRef.current) {
+        window.clearTimeout(tabOptionsTimerRef.current);
+        tabOptionsTimerRef.current = null;
+      }
+      updateGhostTransform(clientX, clientY);
+      updateDraggedTabOrder(clientX);
+      checkScroll();
+      return;
+    }
+
+    // Before short-hold pickup triggers: start 1:1 horizontal tab bar sliding as soon as finger slides > 5px
+    if (!isScrollingTabsRef.current && !armedCategoryIdRef.current) {
+      if (Math.abs(deltaX) > 5 && Math.abs(deltaX) >= Math.abs(deltaY)) {
+        clearPressTimers();
+        armedCategoryIdRef.current = null;
+        setArmedCategoryId(null);
+        suppressClickRef.current = true;
+        isScrollingTabsRef.current = true;
+        virtualScrollLeftRef.current = pointerStartScrollLeftRef.current - deltaX + stepX;
+      } else if (Math.abs(deltaY) > 14) {
+        clearPressTimers();
+        armedCategoryIdRef.current = null;
+        setArmedCategoryId(null);
+      }
+    }
+
+    if (isScrollingTabsRef.current) {
+      if (dt > 0) {
+        const instantVelocity = stepX / dt;
+        scrollVelocityRef.current = scrollVelocityRef.current * 0.35 + instantVelocity * 0.65;
+      }
+      if (tabsRef.current) {
+        const maxScroll = Math.max(0, tabsRef.current.scrollWidth - tabsRef.current.clientWidth);
+        const nextScroll = Math.max(
+          0,
+          Math.min(maxScroll, virtualScrollLeftRef.current - stepX)
+        );
+        virtualScrollLeftRef.current = nextScroll;
+        tabsRef.current.scrollLeft = nextScroll;
+      }
+      checkScroll();
+    }
+  };
+
+  const handleNavPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    finishTabGesture(e.pointerId, e.type === 'pointercancel');
+  };
+
+  const handleTabClick = (tabId: string, buttonEl: HTMLButtonElement) => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
       return;
     }
     updateSettings({ activeTab: tabId });
+    // Smoothly center or reveal a partially clipped tab when tapped
+    if (tabsRef.current) {
+      const navRect = tabsRef.current.getBoundingClientRect();
+      const btnRect = buttonEl.getBoundingClientRect();
+      if (btnRect.left < navRect.left + 24 || btnRect.right > navRect.right - 24) {
+        const targetOffset =
+          buttonEl.offsetLeft - tabsRef.current.clientWidth / 2 + buttonEl.offsetWidth / 2;
+        tabsRef.current.scrollTo({ left: Math.max(0, targetOffset), behavior: 'smooth' });
+      }
+    }
   };
 
   const handleAddTabClick = () => {
@@ -468,7 +498,6 @@ export const CategoryTabs: React.FC = () => {
         title="Scroll tabs left"
         disabled={!canScrollLeft}
         onClick={scrollLeft}
-        style={{ display: hasOverflow ? 'grid' : 'none' }}
       >
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
           <path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" />
@@ -481,13 +510,19 @@ export const CategoryTabs: React.FC = () => {
         aria-label="Categories"
         ref={tabsRef}
         onScroll={checkScroll}
-        onPointerDown={(e) => {
-          if (e.target === e.currentTarget) {
-            handlePointerDown(null, false, e, false);
+        onWheel={(e) => {
+          if (!tabsRef.current || !hasOverflow) return;
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            stopMomentumScroll();
+            tabsRef.current.scrollLeft += e.deltaY;
+            checkScroll();
           }
         }}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerDown={handleNavPointerDown}
+        onPointerMove={handleNavPointerMove}
+        onPointerUp={handleNavPointerUp}
+        onPointerCancel={handleNavPointerUp}
+        onLostPointerCapture={handleNavPointerUp}
       >
         {/* All Tab */}
         <button
@@ -495,10 +530,7 @@ export const CategoryTabs: React.FC = () => {
           className={`tab ${settings.activeTab === 'all' ? 'active' : ''}`}
           data-tab="all"
           data-compact={isTabCompact('all')}
-          onClick={() => handleTabClick('all')}
-          onPointerDown={(e) => handlePointerDown('all', false, e)}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onClick={(e) => handleTabClick('all', e.currentTarget)}
           onContextMenu={(e) => {
             e.preventDefault();
             if (e.button === 2) openCategoryActions('all');
@@ -527,10 +559,7 @@ export const CategoryTabs: React.FC = () => {
               data-compact={compact}
               data-hidden-from-tasks={hidden}
               data-tab-color={color || undefined}
-              onClick={() => handleTabClick(cat.id)}
-              onPointerDown={(e) => handlePointerDown(cat.id, true, e)}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
+              onClick={(e) => handleTabClick(cat.id, e.currentTarget)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 if (e.button === 2) openCategoryActions(cat.id);
@@ -547,10 +576,7 @@ export const CategoryTabs: React.FC = () => {
           className={`tab ${settings.activeTab === 'archive' ? 'active' : ''}`}
           data-tab="archive"
           data-compact={isTabCompact('archive')}
-          onClick={() => handleTabClick('archive')}
-          onPointerDown={(e) => handlePointerDown('archive', false, e)}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onClick={(e) => handleTabClick('archive', e.currentTarget)}
           onContextMenu={(e) => {
             e.preventDefault();
             if (e.button === 2) openCategoryActions('archive');
@@ -572,9 +598,6 @@ export const CategoryTabs: React.FC = () => {
               aria-label={showExpandedNewTab ? 'New Tab' : 'Add category'}
               title="Add new category"
               onClick={handleAddTabClick}
-              onPointerDown={(e) => handlePointerDown(null, false, e, false)}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
             >
               {showExpandedNewTab ? 'New Tab +' : '+'}
             </button>
@@ -590,7 +613,6 @@ export const CategoryTabs: React.FC = () => {
         title="Scroll tabs right"
         disabled={!canScrollRight}
         onClick={scrollRight}
-        style={{ display: hasOverflow ? 'grid' : 'none' }}
       >
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
           <path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z" />

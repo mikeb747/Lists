@@ -134,7 +134,7 @@ export const BulkPasteSheet: React.FC = () => {
               autoFocus={false}
               readOnly={!isKeyboardReady}
               onClick={() => setIsKeyboardReady(true)}
-              onTouchStart={() => setIsKeyboardReady(true)}
+              onPointerDown={() => setIsKeyboardReady(true)}
               onFocus={() => setIsKeyboardReady(true)}
               placeholder={'Paste list of items here (separated by line breaks)\ne.g.\nChapter 1: The Beginning\nChapter 2: Deep Dive\nChapter 3: Conclusion'}
               aria-label="List of items separated by line breaks"

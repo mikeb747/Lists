@@ -4,7 +4,18 @@ import { TaskCard } from './TaskCard';
 import { Task } from '../types';
 
 export const TaskList: React.FC = () => {
-  const { tasks, categories, settings, openTaskDialog, reorderTasks } = usePlanner();
+  const {
+    tasks,
+    categories,
+    settings,
+    updateSettings,
+    openTaskDialog,
+    reorderTasks,
+    searchQuery,
+    setSearchQuery,
+    searchAllTabs,
+    addTask,
+  } = usePlanner();
   const listRef = useRef<HTMLElement>(null);
   const tasksContainerRef = useRef<HTMLDivElement>(null);
   const pointerIdRef = useRef<number | null>(null);
@@ -22,6 +33,9 @@ export const TaskList: React.FC = () => {
   const pendingDragStartRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const dragActivationTimerRef = useRef<number | null>(null);
   const pendingDragMoveListenerRef = useRef<((event: PointerEvent) => void) | null>(null);
+  const tabSwipeStartRef = useRef<{ pointerId: number; x: number; y: number; time: number } | null>(
+    null
+  );
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
   const [dragOrder, setDragOrder] = useState<Task[]>([]);
   const [isFullPage, setIsFullPage] = useState(false);
@@ -46,11 +60,26 @@ export const TaskList: React.FC = () => {
     return Boolean(settings.hiddenFromTasksTabs?.[catId]);
   };
 
-  // Filter tasks based on activeTab, hideCompleted, and sortMode
+  // Filter tasks based on activeTab, searchQuery, hideCompleted, and sortMode
   let filtered: Task[] = [...tasks];
   const { activeTab, sortMode, hideCompleted } = settings;
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const categoryNameById = new Map(categories.map((c) => [c.id, c.name.toLowerCase()]));
 
-  if (activeTab === 'archive') {
+  if (trimmedQuery && searchAllTabs) {
+    filtered = filtered.filter((t) => {
+      if (t.isSubheading) return false;
+      if (activeTab !== 'archive' && hideCompleted && t.completed) return false;
+      const matchesName = t.name.toLowerCase().includes(trimmedQuery);
+      const matchesSubtask = (t.subtasks || []).some((s) =>
+        s.title.toLowerCase().includes(trimmedQuery)
+      );
+      const matchesCategory = t.categoryId
+        ? (categoryNameById.get(t.categoryId) || '').includes(trimmedQuery)
+        : false;
+      return matchesName || matchesSubtask || matchesCategory;
+    });
+  } else if (activeTab === 'archive') {
     filtered = filtered.filter((t) => t.completed && !t.isSubheading);
   } else {
     if (activeTab === 'all') {
@@ -66,6 +95,17 @@ export const TaskList: React.FC = () => {
     if (hideCompleted) {
       filtered = filtered.filter((t) => t.isSubheading || !t.completed);
     }
+  }
+
+  if (trimmedQuery && !searchAllTabs) {
+    filtered = filtered.filter((t) => {
+      if (t.isSubheading) return false;
+      const matchesName = t.name.toLowerCase().includes(trimmedQuery);
+      const matchesSubtask = (t.subtasks || []).some((s) =>
+        s.title.toLowerCase().includes(trimmedQuery)
+      );
+      return matchesName || matchesSubtask;
+    });
   }
 
   // Sort mode specific filters
@@ -380,9 +420,96 @@ export const TaskList: React.FC = () => {
 
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
   const visibleTasks = draggingTaskId ? dragOrder : filtered;
+  const orderedTabIds = ['all', ...categories.map((c) => c.id), 'archive'];
+
+  const handleMainPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (!e.isPrimary || e.button !== 0 || draggingTaskIdRef.current) return;
+    const target = e.target as HTMLElement;
+    // Let individual task cards handle their own swipe-to-complete / swipe-to-delete gestures
+    if (
+      target.closest(
+        '.task-card:not(.subheading), button, input, textarea, select, a, [role="button"]'
+      )
+    ) {
+      tabSwipeStartRef.current = null;
+      return;
+    }
+    tabSwipeStartRef.current = {
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      time: performance.now(),
+    };
+  };
+
+  const handleMainPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const start = tabSwipeStartRef.current;
+    tabSwipeStartRef.current = null;
+    if (!start || start.pointerId !== e.pointerId || draggingTaskIdRef.current) return;
+
+    const deltaX = e.clientX - start.x;
+    const deltaY = e.clientY - start.y;
+    const elapsed = performance.now() - start.time;
+
+    if (
+      elapsed < 650 &&
+      Math.abs(deltaX) >= 58 &&
+      Math.abs(deltaX) > Math.abs(deltaY) * 1.4
+    ) {
+      const currentIndex = orderedTabIds.indexOf(activeTab);
+      if (currentIndex === -1) return;
+      const nextIndex = deltaX < 0 ? currentIndex + 1 : currentIndex - 1;
+      if (nextIndex >= 0 && nextIndex < orderedTabIds.length) {
+        updateSettings({ activeTab: orderedTabIds[nextIndex] });
+      }
+    }
+  };
+
+  const handleMainPointerCancel = () => {
+    tabSwipeStartRef.current = null;
+  };
 
   // Case 1: When there are no tasks in a tab -> Button in middle horizontal and vertical of screen
   if (filtered.length === 0) {
+    if (trimmedQuery) {
+      const activeCategoryId =
+        activeTab !== 'all' && activeTab !== 'archive' ? activeTab : '';
+      return (
+        <main
+          id="task-list"
+          className="task-list"
+          aria-live="polite"
+          ref={listRef}
+          onPointerDown={handleMainPointerDown}
+          onPointerUp={handleMainPointerUp}
+          onPointerCancel={handleMainPointerCancel}
+        >
+          <div className="empty-state-centered">
+            <h2>No matching tasks</h2>
+            <p>
+              No tasks match “{searchQuery.trim()}”{' '}
+              {searchAllTabs ? 'across your tabs.' : 'in this tab.'}
+            </p>
+            <button
+              type="button"
+              className="new-task-btn empty-center"
+              aria-label="Quick add searched task"
+              onClick={() => {
+                void addTask({
+                  name: searchQuery.trim(),
+                  categoryId: activeCategoryId,
+                }).then((created) => {
+                  if (created) setSearchQuery('');
+                });
+              }}
+            >
+              Add “{searchQuery.trim()}” +
+            </button>
+          </div>
+        </main>
+      );
+    }
+
     const getEmptyCopy = (): [string, string] => {
       if (activeTab === 'archive') {
         return ['No archived tasks', 'Completed tasks appear here.'];
@@ -399,13 +526,21 @@ export const TaskList: React.FC = () => {
       if (sortMode === 'due7') {
         return ['Nothing due in the next 7 days', 'Tasks with a due date this week will show here.'];
       }
-      return ['No tasks yet', 'Tap below to add your first task.'];
+      return ['No tasks yet', 'Tap below to add your first task, or swipe sideways to switch tabs.'];
     };
 
     const [heading, subtitle] = getEmptyCopy();
 
     return (
-      <main id="task-list" className="task-list" aria-live="polite" ref={listRef}>
+      <main
+        id="task-list"
+        className="task-list"
+        aria-live="polite"
+        ref={listRef}
+        onPointerDown={handleMainPointerDown}
+        onPointerUp={handleMainPointerUp}
+        onPointerCancel={handleMainPointerCancel}
+      >
         <div className="empty-state-centered">
           <h2>{heading}</h2>
           <p>{subtitle}</p>
@@ -423,7 +558,7 @@ export const TaskList: React.FC = () => {
   }
 
   const isArchive = activeTab === 'archive';
-  const isManual = sortMode === 'manual' && !isArchive;
+  const isManual = sortMode === 'manual' && !isArchive && !trimmedQuery;
 
   return (
     <main
@@ -431,6 +566,9 @@ export const TaskList: React.FC = () => {
       ref={listRef}
       className={`task-list ${isTabCompact ? 'compact-list' : ''}`}
       aria-live="polite"
+      onPointerDown={handleMainPointerDown}
+      onPointerUp={handleMainPointerUp}
+      onPointerCancel={handleMainPointerCancel}
     >
       <div ref={tasksContainerRef} className="task-items-group">
         {visibleTasks.map((task) => (

@@ -157,6 +157,14 @@ interface PlannerContextType {
   toastMessage: string | null;
   showToast: (msg: string) => void;
 
+  // Search & Quick-Add
+  searchOpen: boolean;
+  setSearchOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  searchQuery: string;
+  setSearchQuery: React.Dispatch<React.SetStateAction<string>>;
+  searchAllTabs: boolean;
+  setSearchAllTabs: React.Dispatch<React.SetStateAction<boolean>>;
+
   // CRUD
   addTask: (data: Partial<Task>) => Promise<boolean>;
   updateTask: (task: Task) => Promise<boolean>;
@@ -315,6 +323,9 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [activeReminderTask, setActiveReminderTask] = useState<Task | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchAllTabs, setSearchAllTabs] = useState(true);
   const reminderPermissionWarningShownRef = useRef(false);
   const versionWarningShownRef = useRef(false);
 
@@ -2200,6 +2211,13 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         activeReminderTask,
         toastMessage,
         showToast,
+
+        searchOpen,
+        setSearchOpen,
+        searchQuery,
+        setSearchQuery,
+        searchAllTabs,
+        setSearchAllTabs,
 
         addTask,
         updateTask,
