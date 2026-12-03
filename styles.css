@@ -483,7 +483,7 @@ body {
   scrollbar-width: none;
   scroll-behavior: auto;
   user-select: none;
-  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: none;
   transition: mask-image 0.2s ease, -webkit-mask-image 0.2s ease;
   box-sizing: border-box;
 }
@@ -653,6 +653,8 @@ body.dragging-tab-mode .tab[data-user-category="true"] {
 #category-tabs,
 #category-tabs .tab {
   touch-action: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
 }
 
 body.dragging-tab-mode {

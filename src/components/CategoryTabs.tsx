@@ -343,7 +343,10 @@ export const CategoryTabs: React.FC = () => {
   };
 
   const handleNavPointerDown = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || !e.isPrimary || pointerIdRef.current !== null) return;
+    if (e.button !== 0 || !e.isPrimary) return;
+    if (pointerIdRef.current !== null && pointerIdRef.current !== e.pointerId) {
+      finishTabGesture(pointerIdRef.current, true);
+    }
     stopMomentumScroll();
     clearPressTimers();
 
@@ -449,9 +452,9 @@ export const CategoryTabs: React.FC = () => {
       return;
     }
 
-    // Before short-hold pickup triggers: start 1:1 horizontal tab bar sliding as soon as finger slides > 5px
+    // Before short-hold pickup triggers: start 1:1 horizontal tab bar sliding as soon as finger slides > 6px
     if (!isScrollingTabsRef.current && !armedCategoryIdRef.current) {
-      if (Math.abs(deltaX) > 5 && Math.abs(deltaX) >= Math.abs(deltaY)) {
+      if (Math.abs(deltaX) > 6 && Math.abs(deltaX) >= Math.abs(deltaY) * 0.5) {
         clearPressTimers();
         captureNavPointer(e.pointerId);
         armedCategoryIdRef.current = null;
@@ -468,7 +471,7 @@ export const CategoryTabs: React.FC = () => {
 
     if (isScrollingTabsRef.current) {
       if (dt > 0) {
-        const instantVelocity = stepX / dt;
+        const instantVelocity = Math.max(-3.5, Math.min(3.5, stepX / dt));
         scrollVelocityRef.current = scrollVelocityRef.current * 0.35 + instantVelocity * 0.65;
       }
       if (tabsRef.current) {
@@ -538,9 +541,14 @@ export const CategoryTabs: React.FC = () => {
         onPointerMove={handleNavPointerMove}
         onPointerUp={handleNavPointerUp}
         onPointerCancel={handleNavPointerUp}
-        onLostPointerCapture={handleNavPointerUp}
+        onLostPointerCapture={(e) => {
+          // Ignore lostpointercapture bubbling from child <button> when implicit touch capture transfers to <nav>
+          if (e.target !== e.currentTarget) return;
+          finishTabGesture(e.pointerId, false);
+        }}
         onPointerLeave={(e) => {
           if (
+            e.pointerType === 'mouse' &&
             pointerIdRef.current === e.pointerId &&
             !isScrollingTabsRef.current &&
             !draggingCategoryIdRef.current &&
@@ -553,6 +561,7 @@ export const CategoryTabs: React.FC = () => {
         {/* All Tab */}
         <button
           type="button"
+          draggable={false}
           className={`tab ${settings.activeTab === 'all' ? 'active' : ''}`}
           data-tab="all"
           data-compact={isTabCompact('all')}
@@ -577,6 +586,7 @@ export const CategoryTabs: React.FC = () => {
             <button
               key={cat.id}
               type="button"
+              draggable={false}
               className={`tab ${isActive ? 'active' : ''} ${
                 isArmed ? 'tab-pickup-armed' : ''
               } ${draggingCategoryId === cat.id ? 'tab-dragging-placeholder' : ''}`}
@@ -599,6 +609,7 @@ export const CategoryTabs: React.FC = () => {
         {/* Archive Tab */}
         <button
           type="button"
+          draggable={false}
           className={`tab ${settings.activeTab === 'archive' ? 'active' : ''}`}
           data-tab="archive"
           data-compact={isTabCompact('archive')}
@@ -619,6 +630,7 @@ export const CategoryTabs: React.FC = () => {
           return (
             <button
               type="button"
+              draggable={false}
               className={`tab add ${showExpandedNewTab ? 'expanded' : ''}`}
               data-tab="add"
               aria-label={showExpandedNewTab ? 'New Tab' : 'Add category'}
