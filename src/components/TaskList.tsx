@@ -6,6 +6,7 @@ import { Task } from '../types';
 export const TaskList: React.FC = () => {
   const { tasks, categories, settings, openTaskDialog, reorderTasks } = usePlanner();
   const listRef = useRef<HTMLElement>(null);
+  const tasksContainerRef = useRef<HTMLDivElement>(null);
   const pointerIdRef = useRef<number | null>(null);
   const draggingTaskIdRef = useRef<string | null>(null);
   const dragOrderRef = useRef<Task[]>([]);
@@ -339,50 +340,43 @@ export const TaskList: React.FC = () => {
     []
   );
 
-  // Reactive detection of full page of tasks
+  // Reactive detection of full page of tasks, measured strictly from the task items container
+  // so mounting/unmounting the inline vs. floating "New Task +" button cannot cause a ResizeObserver flicker loop.
   useEffect(() => {
+    if (filtered.length === 0) {
+      setIsFullPage(false);
+      return;
+    }
+
+    const INLINE_BUTTON_CLEARANCE_PX = 92;
     const checkOverflow = () => {
-      if (filtered.length === 0) {
-        setIsFullPage(false);
-        return;
-      }
-      const docHeight = document.documentElement.scrollHeight;
-      const viewHeight = window.innerHeight;
-      const isOverflow = docHeight > viewHeight + 30;
-      setIsFullPage(isOverflow);
+      const container = tasksContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const tasksBottomInDoc = rect.bottom + window.scrollY;
+      const viewHeight = window.innerHeight || document.documentElement.clientHeight;
+      const nextIsFullPage = tasksBottomInDoc + INLINE_BUTTON_CLEARANCE_PX > viewHeight;
+      setIsFullPage((prev) => (prev === nextIsFullPage ? prev : nextIsFullPage));
     };
 
     checkOverflow();
     window.addEventListener('resize', checkOverflow);
-    window.addEventListener('scroll', checkOverflow, { passive: true });
     const rId = requestAnimationFrame(checkOverflow);
-    const timer = setTimeout(checkOverflow, 60);
+
+    let ro: ResizeObserver | null = null;
+    if (tasksContainerRef.current && typeof ResizeObserver !== 'undefined') {
+      try {
+        ro = new ResizeObserver(checkOverflow);
+        ro.observe(tasksContainerRef.current);
+      } catch (_) {}
+    }
 
     return () => {
       window.removeEventListener('resize', checkOverflow);
-      window.removeEventListener('scroll', checkOverflow);
       cancelAnimationFrame(rId);
-      clearTimeout(timer);
+      ro?.disconnect();
     };
-  }, [filtered.length, settings.activeTab, settings.sortMode, settings.hideCompleted]);
-
-  useEffect(() => {
-    if (!listRef.current || typeof ResizeObserver === 'undefined') return;
-    try {
-      const ro = new ResizeObserver(() => {
-        if (filtered.length === 0) {
-          setIsFullPage(false);
-          return;
-        }
-        const docHeight = document.documentElement?.scrollHeight || 0;
-        const viewHeight = window.innerHeight || 0;
-        setIsFullPage(docHeight > viewHeight + 30);
-      });
-      ro.observe(listRef.current);
-      if (document.body) ro.observe(document.body);
-      return () => ro.disconnect();
-    } catch (_) {}
-  }, [filtered.length]);
+  }, [filtered.length, isTabCompact, settings.activeTab, settings.sortMode, settings.hideCompleted]);
 
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
   const visibleTasks = draggingTaskId ? dragOrder : filtered;
@@ -438,20 +432,22 @@ export const TaskList: React.FC = () => {
       className={`task-list ${isTabCompact ? 'compact-list' : ''}`}
       aria-live="polite"
     >
-      {visibleTasks.map((task) => (
-        <TaskCard
-          key={task.id}
-          task={task}
-          category={task.categoryId ? categoryMap.get(task.categoryId) : undefined}
-          isCompact={isTabCompact}
-          manualOrder={isManual}
-          isArchive={isArchive}
-          isDragging={draggingTaskId === task.id}
-          onReorderStart={(e) => handleReorderStart(task, e)}
-          onReorderMove={handleReorderMove}
-          onReorderEnd={handleReorderEnd}
-        />
-      ))}
+      <div ref={tasksContainerRef} className="task-items-group">
+        {visibleTasks.map((task) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            category={task.categoryId ? categoryMap.get(task.categoryId) : undefined}
+            isCompact={isTabCompact}
+            manualOrder={isManual}
+            isArchive={isArchive}
+            isDragging={draggingTaskId === task.id}
+            onReorderStart={(e) => handleReorderStart(task, e)}
+            onReorderMove={handleReorderMove}
+            onReorderEnd={handleReorderEnd}
+          />
+        ))}
+      </div>
 
       {/* Case 2: When there are only a couple of tasks -> Button is just below the bottom task */}
       {!isFullPage && (

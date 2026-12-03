@@ -26,7 +26,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { Task, Category, CategoryDeletion, Settings, CloudSyncStatus } from '../types';
+import { Task, Category, CategoryDeletion, TaskDeletion, Settings, CloudSyncStatus } from '../types';
 
 export enum OperationType {
   CREATE = 'create',
@@ -146,6 +146,24 @@ export async function deleteTaskFromCloud(taskId: string, userId: string): Promi
   }
 }
 
+export async function pushTaskDeletionToCloud(
+  deletion: TaskDeletion,
+  userId: string
+): Promise<void> {
+  if (!userId) return;
+  const path = `users/${userId}/taskDeletions/${deletion.taskId}`;
+  try {
+    const deletionRef = doc(db, 'users', userId, 'taskDeletions', deletion.taskId);
+    await setDoc(
+      deletionRef,
+      { taskId: deletion.taskId, deletedAt: deletion.deletedAt },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
 export async function pushCategoryToCloud(category: Category, userId: string): Promise<void> {
   if (!userId) return;
   const path = `users/${userId}/categories/${category.id}`;
@@ -209,25 +227,48 @@ export async function fetchCloudData(userId: string): Promise<{
   tasks: Task[];
   categories: Category[];
   categoryDeletions: CategoryDeletion[];
+  taskDeletions: TaskDeletion[];
   settings: Partial<Settings> | null;
 }> {
   try {
+    const taskDeletions: TaskDeletion[] = [];
+    try {
+      const taskDeletionsSnap = await getDocs(collection(db, 'users', userId, 'taskDeletions'));
+      taskDeletionsSnap.forEach((docSnap) => {
+        taskDeletions.push({
+          id: `${userId}:${docSnap.id}`,
+          taskId: docSnap.id,
+          userId,
+          deletedAt: String(docSnap.data().deletedAt || ''),
+        });
+      });
+    } catch (taskDeletionErr) {
+      console.warn('Could not fetch taskDeletions, continuing with tasks:', taskDeletionErr);
+    }
+    const deletedTaskIds = new Set(taskDeletions.map((deletion) => deletion.taskId));
+
     const tasksSnap = await getDocs(collection(db, 'users', userId, 'tasks'));
     const tasks: Task[] = [];
     tasksSnap.forEach((docSnap) => {
-      tasks.push({ id: docSnap.id, ...docSnap.data() } as Task);
+      if (!deletedTaskIds.has(docSnap.id)) {
+        tasks.push({ id: docSnap.id, ...docSnap.data() } as Task);
+      }
     });
 
-    const deletionsSnap = await getDocs(collection(db, 'users', userId, 'categoryDeletions'));
     const categoryDeletions: CategoryDeletion[] = [];
-    deletionsSnap.forEach((docSnap) => {
-      categoryDeletions.push({
-        id: `${userId}:${docSnap.id}`,
-        categoryId: docSnap.id,
-        userId,
-        deletedAt: String(docSnap.data().deletedAt || ''),
+    try {
+      const deletionsSnap = await getDocs(collection(db, 'users', userId, 'categoryDeletions'));
+      deletionsSnap.forEach((docSnap) => {
+        categoryDeletions.push({
+          id: `${userId}:${docSnap.id}`,
+          categoryId: docSnap.id,
+          userId,
+          deletedAt: String(docSnap.data().deletedAt || ''),
+        });
       });
-    });
+    } catch (deletionErr) {
+      console.warn('Could not fetch categoryDeletions, continuing with categories:', deletionErr);
+    }
     const deletedCategoryIds = new Set(categoryDeletions.map((deletion) => deletion.categoryId));
 
     const catsSnap = await getDocs(collection(db, 'users', userId, 'categories'));
@@ -246,7 +287,7 @@ export async function fetchCloudData(userId: string): Promise<{
       }
     } catch (_) {}
 
-    return { tasks, categories, categoryDeletions, settings };
+    return { tasks, categories, categoryDeletions, taskDeletions, settings };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `users/${userId}`);
     throw err;
@@ -261,12 +302,25 @@ export async function pushAllToCloud(
 ): Promise<void> {
   if (!userId) return;
   const nowIso = new Date().toISOString();
-  const deletionsSnap = await getDocs(collection(db, 'users', userId, 'categoryDeletions'));
-  const deletedCategoryIds = new Set(deletionsSnap.docs.map((deletion) => deletion.id));
+  let deletedCategoryIds = new Set<string>();
+  try {
+    const deletionsSnap = await getDocs(collection(db, 'users', userId, 'categoryDeletions'));
+    deletedCategoryIds = new Set(deletionsSnap.docs.map((deletion) => deletion.id));
+  } catch (deletionErr) {
+    console.warn('Could not read categoryDeletions during pushAllToCloud:', deletionErr);
+  }
+  let deletedTaskIds = new Set<string>();
+  try {
+    const taskDeletionsSnap = await getDocs(collection(db, 'users', userId, 'taskDeletions'));
+    deletedTaskIds = new Set(taskDeletionsSnap.docs.map((deletion) => deletion.id));
+  } catch (taskDeletionErr) {
+    console.warn('Could not read taskDeletions during pushAllToCloud:', taskDeletionErr);
+  }
   let batch = writeBatch(db);
   let opCount = 0;
 
   for (const task of tasks) {
+    if (deletedTaskIds.has(task.id)) continue;
     if (opCount >= 450) {
       await batch.commit();
       batch = writeBatch(db);
@@ -317,29 +371,57 @@ export async function overwriteCloudWithLocal(
 ): Promise<void> {
   if (!userId) throw new Error('Not connected to Cloud Sync');
   const nowIso = new Date().toISOString();
-  const deletionsSnap = await getDocs(collection(db, 'users', userId, 'categoryDeletions'));
-  const deletedCategoryIds = new Set(deletionsSnap.docs.map((deletion) => deletion.id));
+  let deletedCategoryIds = new Set<string>();
+  try {
+    const deletionsSnap = await getDocs(collection(db, 'users', userId, 'categoryDeletions'));
+    deletedCategoryIds = new Set(deletionsSnap.docs.map((deletion) => deletion.id));
+  } catch (deletionErr) {
+    console.warn('Could not read categoryDeletions during overwriteCloudWithLocal:', deletionErr);
+  }
+  let deletedTaskIds = new Set<string>();
+  try {
+    const taskDeletionsSnap = await getDocs(collection(db, 'users', userId, 'taskDeletions'));
+    deletedTaskIds = new Set(taskDeletionsSnap.docs.map((deletion) => deletion.id));
+  } catch (taskDeletionErr) {
+    console.warn('Could not read taskDeletions during overwriteCloudWithLocal:', taskDeletionErr);
+  }
 
-  // Find existing remote tasks to delete obsolete
-  const existingSnap = await getDocs(collection(db, 'users', userId, 'tasks'));
+  // Find existing remote tasks & categories to delete obsolete
+  const existingTasksSnap = await getDocs(collection(db, 'users', userId, 'tasks'));
   const localTaskIds = new Set(tasks.map((t) => String(t.id)));
+  const existingCatsSnap = await getDocs(collection(db, 'users', userId, 'categories'));
+  const localCatIds = new Set(categories.map((c) => String(c.id)));
 
   let batch = writeBatch(db);
   let opCount = 0;
 
-  existingSnap.forEach((docSnap) => {
-    if (!localTaskIds.has(docSnap.id)) {
-      batch.delete(doc(db, 'users', userId, 'tasks', docSnap.id));
-      opCount++;
-    }
-  });
-
-  for (const task of tasks) {
+  const flushIfNeeded = async () => {
     if (opCount >= 450) {
       await batch.commit();
       batch = writeBatch(db);
       opCount = 0;
     }
+  };
+
+  for (const docSnap of existingTasksSnap.docs) {
+    if (!localTaskIds.has(docSnap.id)) {
+      await flushIfNeeded();
+      batch.delete(doc(db, 'users', userId, 'tasks', docSnap.id));
+      opCount++;
+    }
+  }
+
+  for (const docSnap of existingCatsSnap.docs) {
+    if (!localCatIds.has(docSnap.id)) {
+      await flushIfNeeded();
+      batch.delete(doc(db, 'users', userId, 'categories', docSnap.id));
+      opCount++;
+    }
+  }
+
+  for (const task of tasks) {
+    if (deletedTaskIds.has(task.id)) continue;
+    await flushIfNeeded();
     const ref = doc(db, 'users', userId, 'tasks', String(task.id));
     batch.set(ref, { ...task, updatedAt: task.updatedAt || nowIso });
     opCount++;
@@ -347,22 +429,14 @@ export async function overwriteCloudWithLocal(
 
   for (const cat of categories) {
     if (deletedCategoryIds.has(cat.id)) continue;
-    if (opCount >= 450) {
-      await batch.commit();
-      batch = writeBatch(db);
-      opCount = 0;
-    }
+    await flushIfNeeded();
     const ref = doc(db, 'users', userId, 'categories', String(cat.id));
     batch.set(ref, { ...cat, updatedAt: cat.updatedAt || nowIso });
     opCount++;
   }
 
   if (settings) {
-    if (opCount >= 450) {
-      await batch.commit();
-      batch = writeBatch(db);
-      opCount = 0;
-    }
+    await flushIfNeeded();
     const ref = doc(db, 'users', userId, 'settings', 'prefs');
     batch.set(ref, { ...settings, updatedAt: nowIso });
     opCount++;

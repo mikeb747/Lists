@@ -63,6 +63,13 @@ export interface CategoryDeletion {
   deletedAt: string;
 }
 
+export interface TaskDeletion {
+  id: string;
+  taskId: string;
+  userId: string | null;
+  deletedAt: string;
+}
+
 export interface Settings {
   sortMode: SortMode;
   hideCompleted: boolean;
@@ -77,6 +84,7 @@ export interface Settings {
   appName: string;
   customAppName?: string;
   taskColorMode: TaskColorMode;
+  syncSchemaVersion?: number;
   updatedAt?: string;
 }
 

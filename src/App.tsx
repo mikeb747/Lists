@@ -21,8 +21,10 @@ export const App: React.FC = () => {
 
   return (
     <div id="app">
-      <Header />
-      <CategoryTabs />
+      <div className="sticky-top-region">
+        <Header />
+        <CategoryTabs />
+      </div>
       <InstallBar />
       <TaskList />
 

@@ -1,7 +1,7 @@
-import { Task, Category, CategoryDeletion, Settings } from '../types';
+import { Task, Category, CategoryDeletion, TaskDeletion, Settings } from '../types';
 
 const DB_NAME = 'priority-planner';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -24,6 +24,9 @@ export function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains('categoryDeletions')) {
         db.createObjectStore('categoryDeletions', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('taskDeletions')) {
+        db.createObjectStore('taskDeletions', { keyPath: 'id' });
       }
     };
 
@@ -88,6 +91,18 @@ export async function putCategoryDeletion(deletion: CategoryDeletion): Promise<v
   const db = await openDb();
   const tx = db.transaction('categoryDeletions', 'readwrite');
   await reqToPromise(tx.objectStore('categoryDeletions').put(deletion));
+}
+
+export async function getAllTaskDeletions(): Promise<TaskDeletion[]> {
+  const db = await openDb();
+  const tx = db.transaction('taskDeletions', 'readonly');
+  return reqToPromise(tx.objectStore('taskDeletions').getAll());
+}
+
+export async function putTaskDeletion(deletion: TaskDeletion): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction('taskDeletions', 'readwrite');
+  await reqToPromise(tx.objectStore('taskDeletions').put(deletion));
 }
 
 export async function getSettings(): Promise<Partial<Settings> | null> {

@@ -93,7 +93,7 @@
         },
         "color": {
           "type": "string",
-          "description": "Custom tab color name",
+          "description": "Custom tab color name (nullable when reset to default)",
           "maxLength": 32
         },
         "isCompact": {
@@ -111,6 +111,42 @@
         }
       },
       "required": ["id", "name"]
+    },
+    "CategoryDeletion": {
+      "title": "CategoryDeletion",
+      "description": "Tombstone record for deleted category tabs to prevent offline reappearance",
+      "type": "object",
+      "properties": {
+        "categoryId": {
+          "type": "string",
+          "description": "Deleted category ID matching document ID",
+          "maxLength": 128
+        },
+        "deletedAt": {
+          "type": "string",
+          "description": "Deletion ISO timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["categoryId", "deletedAt"]
+    },
+    "TaskDeletion": {
+      "title": "TaskDeletion",
+      "description": "Tombstone record for deleted tasks to prevent offline reappearance",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "description": "Deleted task ID matching document ID",
+          "maxLength": 128
+        },
+        "deletedAt": {
+          "type": "string",
+          "description": "Deletion ISO timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["taskId", "deletedAt"]
     },
     "Settings": {
       "title": "Settings",
@@ -145,10 +181,19 @@
           "type": "number",
           "description": "Tab options hold milliseconds"
         },
+        "appName": {
+          "type": "string",
+          "description": "Program title",
+          "maxLength": 100
+        },
         "customAppName": {
           "type": "string",
           "description": "Custom program title",
           "maxLength": 100
+        },
+        "syncSchemaVersion": {
+          "type": "number",
+          "description": "Highest sync schema version written to this account"
         },
         "updatedAt": {
           "type": "string",
@@ -163,9 +208,17 @@
       "schema": "Task",
       "description": "User tasks collection"
     },
+    "/users/{userId}/taskDeletions/{taskId}": {
+      "schema": "TaskDeletion",
+      "description": "User deleted task tombstones collection"
+    },
     "/users/{userId}/categories/{categoryId}": {
       "schema": "Category",
       "description": "User category tabs collection"
+    },
+    "/users/{userId}/categoryDeletions/{categoryId}": {
+      "schema": "CategoryDeletion",
+      "description": "User deleted category tombstones collection"
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": "Settings",

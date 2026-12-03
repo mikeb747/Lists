@@ -300,15 +300,21 @@ body {
   padding-bottom: calc(88px + var(--safe-bottom));
 }
 
-.top-app-bar {
+.sticky-top-region {
   position: sticky;
   top: 0;
+  z-index: 20;
+  background: var(--md-surface);
+}
+
+.top-app-bar {
+  position: relative;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: var(--bar-height);
+  min-height: calc(var(--bar-height) + var(--safe-top));
   padding: calc(8px + var(--safe-top)) 8px 8px 20px;
   background: var(--md-surface);
 }
@@ -361,13 +367,13 @@ body {
 }
 
 .tabs-wrapper {
-  position: sticky;
-  top: calc(var(--bar-height) + var(--safe-top));
+  position: relative;
   z-index: 19;
   display: flex;
   align-items: center;
   background: var(--md-surface);
-  padding: 2px 6px 4px;
+  margin-top: -1px;
+  padding: 3px 6px 4px;
   width: 100%;
   box-sizing: border-box;
 }
@@ -383,7 +389,7 @@ body {
   padding: 6px 10px 8px;
   background: transparent;
   scrollbar-width: none;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   user-select: none;
   -webkit-overflow-scrolling: touch;
   transition: mask-image 0.2s ease, -webkit-mask-image 0.2s ease;
@@ -567,6 +573,14 @@ body.dragging-task-mode {
   touch-action: none !important;
   user-select: none !important;
   -webkit-user-select: none !important;
+}
+
+/* Short-press hold pickup feedback before moving finger */
+.tab.tab-pickup-armed {
+  transform: scale(1.07) translateY(-2px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.14);
+  border-color: var(--md-primary) !important;
+  z-index: 4;
 }
 
 /* While dragging, the tab itself remains in DOM as the landing slot */
@@ -1077,6 +1091,12 @@ html[data-theme="dark"] .tab[data-tab-color="ice"]:not(.active) {
   flex-direction: column;
   gap: 12px;
   padding: 8px 16px 24px;
+}
+
+.task-items-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .empty-state {

@@ -32,13 +32,16 @@ service cloud.firestore {
              data.name is string && data.name.size() > 0 && data.name.size() <= 500 &&
              (!('importance' in data) || data.importance is number) &&
              (!('estimatedTime' in data) || data.estimatedTime is number) &&
-             (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 64)) &&
-             (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+             (!('estimatedTimeUnit' in data) || (data.estimatedTimeUnit is string && data.estimatedTimeUnit.size() <= 16)) &&
+             (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64)) &&
+             (!('categoryId' in data) || data.categoryId == null || (data.categoryId is string && data.categoryId.size() <= 128)) &&
              (!('completed' in data) || data.completed is bool) &&
+             (!('completedAt' in data) || data.completedAt == null || (data.completedAt is string && data.completedAt.size() <= 64)) &&
              (!('sortPosition' in data) || data.sortPosition is number) &&
              (!('isSubheading' in data) || data.isSubheading is bool) &&
-             (!('recurrence' in data) || (data.recurrence is string && data.recurrence.size() <= 64)) &&
-             (!('reminderAt' in data) || (data.reminderAt is string && data.reminderAt.size() <= 64)) &&
+             (!('recurrence' in data) || data.recurrence == null || (data.recurrence is string && data.recurrence.size() <= 64)) &&
+             (!('reminderAt' in data) || data.reminderAt == null || (data.reminderAt is string && data.reminderAt.size() <= 64)) &&
+             (!('reminderFired' in data) || data.reminderFired is bool) &&
              (!('subtasks' in data) || (data.subtasks is list && data.subtasks.size() <= 200)) &&
              (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
              (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
@@ -48,10 +51,24 @@ service cloud.firestore {
       return data.id is string && data.id.size() <= 128 &&
              data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
              (!('sortPosition' in data) || data.sortPosition is number) &&
-             (!('color' in data) || (data.color is string && data.color.size() <= 32)) &&
+             (!('color' in data) || data.color == null || (data.color is string && data.color.size() <= 32)) &&
              (!('isCompact' in data) || data.isCompact is bool) &&
              (!('hiddenFromTasks' in data) || data.hiddenFromTasks is bool) &&
              (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidCategoryDeletion(data, categoryId) {
+      return data.categoryId is string &&
+             data.categoryId == categoryId &&
+             data.deletedAt is string &&
+             data.deletedAt.size() <= 64;
+    }
+
+    function isValidTaskDeletion(data, taskId) {
+      return data.taskId is string &&
+             data.taskId == taskId &&
+             data.deletedAt is string &&
+             data.deletedAt.size() <= 64;
     }
 
     function isValidSettings(data) {
@@ -61,7 +78,9 @@ service cloud.firestore {
              (!('activeTab' in data) || (data.activeTab is string && data.activeTab.size() <= 128)) &&
              (!('tabDragHoldMs' in data) || data.tabDragHoldMs is number) &&
              (!('tabOptionsHoldMs' in data) || data.tabOptionsHoldMs is number) &&
+             (!('appName' in data) || (data.appName is string && data.appName.size() <= 100)) &&
              (!('customAppName' in data) || (data.customAppName is string && data.customAppName.size() <= 100)) &&
+             (!('syncSchemaVersion' in data) || data.syncSchemaVersion is number) &&
              (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -75,6 +94,12 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(taskId);
       }
 
+      match /taskDeletions/{taskId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(taskId) && isValidTaskDeletion(incoming(), taskId);
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
       match /categories/{categoryId} {
         allow get, list: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidId(categoryId) && isValidCategory(incoming());
@@ -83,11 +108,8 @@ service cloud.firestore {
 
       match /categoryDeletions/{categoryId} {
         allow get, list: if isOwner(userId);
-        allow create, update: if isOwner(userId) &&
-          isValidId(categoryId) &&
-          incoming().categoryId == categoryId &&
-          incoming().deletedAt is string &&
-          incoming().deletedAt.size() <= 64;
+        allow create, update: if isOwner(userId) && isValidId(categoryId) && isValidCategoryDeletion(incoming(), categoryId);
+        allow delete: if isOwner(userId) && isValidId(categoryId);
       }
 
       match /settings/{settingId} {
