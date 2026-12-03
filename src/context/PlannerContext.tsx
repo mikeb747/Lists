@@ -40,6 +40,11 @@ import {
   synchronizeAndroidReminders,
   TASK_REMINDER_ACTION_TYPE,
 } from '../services/nativeReminders';
+import {
+  createAiStudioDemoData,
+  isAiStudioDemoId,
+  isAiStudioPreviewHost,
+} from '../data/aiStudioDemoData';
 
 const THEME_HEADER_COLORS: Record<string, string> = {
   purple: '#6750a4',
@@ -66,6 +71,7 @@ const DEFAULT_SETTINGS: Settings = {
   sortMode: 'manual',
   hideCompleted: true,
   theme: 'system',
+  visualStyle: 'classic',
   colorTheme: 'purple',
   activeTab: 'all',
   compactTabs: {},
@@ -403,13 +409,19 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
     const colorKey = settings.colorTheme || 'purple';
     document.documentElement.dataset.color = colorKey;
+    const styleKey = settings.visualStyle || 'classic';
+    document.documentElement.dataset.style = styleKey;
 
-    const headerColor = isDark ? '#1c1b1f' : THEME_HEADER_COLORS[colorKey] || '#6750a4';
+    const headerColor = isDark
+      ? styleKey === 'gradient'
+        ? '#0f1117'
+        : '#1c1b1f'
+      : THEME_HEADER_COLORS[colorKey] || '#6750a4';
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', headerColor);
 
     const appTitle = settings.appName || 'Lists';
     document.title = appTitle;
-  }, [settings.theme, settings.colorTheme, settings.appName]);
+  }, [settings.theme, settings.visualStyle, settings.colorTheme, settings.appName]);
 
   // Initial local DB load: On fresh install, do NOT seed "Personal" and "Work" (categories start empty)
   useEffect(() => {
@@ -426,11 +438,31 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
             await dbService.putTask(normalizedTasks[i]);
           }
         }
-        setTasks(normalizedTasks);
-        setTasksLoaded(true);
-        // Note: As requested by the user, on fresh install remove the Personal and Work categories!
-        // We preserve whatever exists in local DB or start with empty categories array.
-        setCategories(loadedCats || []);
+        const existingCats = loadedCats || [];
+
+        if (
+          isAiStudioPreviewHost() &&
+          normalizedTasks.length === 0 &&
+          existingCats.length === 0 &&
+          !auth.currentUser
+        ) {
+          const demo = createAiStudioDemoData();
+          for (const demoCat of demo.categories) {
+            await dbService.putCategory(demoCat);
+          }
+          for (const demoTask of demo.tasks) {
+            await dbService.putTask(demoTask);
+          }
+          setCategories(demo.categories);
+          setTasks(demo.tasks);
+          setTasksLoaded(true);
+        } else {
+          setTasks(normalizedTasks);
+          setTasksLoaded(true);
+          // Note: On real installs (PWA / Android APK), categories start empty with no seeded demo data.
+          setCategories(existingCats);
+        }
+
         if (loadedSettings) {
           setSettings((prev) => ({ ...prev, ...loadedSettings }));
         }
@@ -835,7 +867,7 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
 
         const localCategories = allLocalCategories.filter(
-          (category) => !deletedCategoryIds.has(category.id)
+          (category) => !deletedCategoryIds.has(category.id) && !isAiStudioDemoId(category.id)
         );
         const remoteCategories = snapshotRemoteCategories
           .filter((category) => !deletedCategoryIds.has(category.id))
@@ -922,7 +954,7 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         );
         const activeLocalTasks = localTasks
           .map(migrateTaskEstimatedTime)
-          .filter((task) => !deletedTaskIds.has(task.id));
+          .filter((task) => !deletedTaskIds.has(task.id) && !isAiStudioDemoId(task.id));
         const localTasksById = new Map(activeLocalTasks.map((task) => [task.id, task]));
         const remoteTaskIds = new Set(activeRemoteTasks.map((task) => task.id));
         const tasksToPushToCloud = new Set<string>();

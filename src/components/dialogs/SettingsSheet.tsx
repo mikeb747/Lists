@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { usePlanner } from '../../context/PlannerContext';
-import { ThemeType, TaskColorMode } from '../../types';
+import { ThemeType, TaskColorMode, VisualStyle } from '../../types';
 import { playReminderChime } from '../../services/audio';
 
 const COLOR_SWATCHES = [
@@ -63,6 +63,10 @@ export const SettingsSheet: React.FC = () => {
 
   const handleThemeChange = (val: ThemeType) => {
     updateSettings({ theme: val });
+  };
+
+  const handleVisualStyleChange = (val: VisualStyle) => {
+    updateSettings({ visualStyle: val });
   };
 
   const handleColorChange = (col: string) => {
@@ -128,6 +132,7 @@ export const SettingsSheet: React.FC = () => {
   };
 
   const activeTheme = settings.theme || 'system';
+  const activeVisualStyle = settings.visualStyle || 'classic';
   const activeColor = settings.colorTheme || 'purple';
   const activeTaskColorMode = settings.taskColorMode || 'both';
   const isNativeApp = Capacitor.isNativePlatform();
@@ -219,6 +224,39 @@ export const SettingsSheet: React.FC = () => {
                   />
                 </svg>
                 <span>Dark</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Visual Style */}
+          <div className="settings-group">
+            <label className="settings-label">App Style</label>
+            <p className="settings-hint">
+              Choose between the classic flat Material look or a luminous gradient theme across the app.
+            </p>
+            <div className="segmented-control segmented-control-2" id="style-segmented">
+              <button
+                type="button"
+                className={`segmented-btn ${activeVisualStyle === 'classic' ? 'active' : ''}`}
+                data-style-val="classic"
+                onClick={() => handleVisualStyleChange('classic')}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm2 0v14h12V5H6z"
+                  />
+                </svg>
+                <span>Classic</span>
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${activeVisualStyle === 'gradient' ? 'active' : ''}`}
+                data-style-val="gradient"
+                onClick={() => handleVisualStyleChange('gradient')}
+              >
+                <span className="style-gradient-dot" aria-hidden="true" />
+                <span>Gradient</span>
               </button>
             </div>
           </div>

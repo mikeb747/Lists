@@ -27,6 +27,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { Task, Category, CategoryDeletion, TaskDeletion, Settings, CloudSyncStatus } from '../types';
+import { isAiStudioDemoId } from '../data/aiStudioDemoData';
 
 export enum OperationType {
   CREATE = 'create',
@@ -135,7 +136,7 @@ export async function signOutCloud(): Promise<void> {
 }
 
 export async function pushTaskToCloud(task: Task, userId: string): Promise<void> {
-  if (!userId) return;
+  if (!userId || isAiStudioDemoId(task.id)) return;
   const path = `users/${userId}/tasks/${task.id}`;
   try {
     const taskRef = doc(db, 'users', userId, 'tasks', String(task.id));
@@ -179,7 +180,7 @@ export async function pushTaskDeletionToCloud(
 }
 
 export async function pushCategoryToCloud(category: Category, userId: string): Promise<void> {
-  if (!userId) return;
+  if (!userId || isAiStudioDemoId(category.id)) return;
   const path = `users/${userId}/categories/${category.id}`;
   try {
     const catRef = doc(db, 'users', userId, 'categories', String(category.id));
@@ -334,7 +335,7 @@ export async function pushAllToCloud(
   let opCount = 0;
 
   for (const task of tasks) {
-    if (deletedTaskIds.has(task.id)) continue;
+    if (deletedTaskIds.has(task.id) || isAiStudioDemoId(task.id)) continue;
     if (opCount >= 450) {
       await batch.commit();
       batch = writeBatch(db);
@@ -346,7 +347,7 @@ export async function pushAllToCloud(
   }
 
   for (const cat of categories) {
-    if (deletedCategoryIds.has(cat.id)) continue;
+    if (deletedCategoryIds.has(cat.id) || isAiStudioDemoId(cat.id)) continue;
     if (opCount >= 450) {
       await batch.commit();
       batch = writeBatch(db);
@@ -434,7 +435,7 @@ export async function overwriteCloudWithLocal(
   }
 
   for (const task of tasks) {
-    if (deletedTaskIds.has(task.id)) continue;
+    if (deletedTaskIds.has(task.id) || isAiStudioDemoId(task.id)) continue;
     await flushIfNeeded();
     const ref = doc(db, 'users', userId, 'tasks', String(task.id));
     batch.set(ref, { ...task, updatedAt: task.updatedAt || nowIso });
@@ -442,7 +443,7 @@ export async function overwriteCloudWithLocal(
   }
 
   for (const cat of categories) {
-    if (deletedCategoryIds.has(cat.id)) continue;
+    if (deletedCategoryIds.has(cat.id) || isAiStudioDemoId(cat.id)) continue;
     await flushIfNeeded();
     const ref = doc(db, 'users', userId, 'categories', String(cat.id));
     batch.set(ref, { ...cat, updatedAt: cat.updatedAt || nowIso });

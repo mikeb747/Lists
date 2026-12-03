@@ -18,6 +18,8 @@ export type RecurrenceType =
 
 export type ThemeType = 'system' | 'light' | 'dark';
 
+export type VisualStyle = 'classic' | 'gradient';
+
 export type TaskColorMode = 'both' | 'deadline' | 'importance' | 'none';
 
 export interface SubtaskItem {
@@ -74,6 +76,7 @@ export interface Settings {
   sortMode: SortMode;
   hideCompleted: boolean;
   theme: ThemeType;
+  visualStyle?: VisualStyle;
   colorTheme: string;
   activeTab: string;
   compactTabs: Record<string, boolean>;
