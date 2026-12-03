@@ -99,10 +99,24 @@ testConnection();
 
 export async function signInCloudWithGoogle(): Promise<User> {
   if (Capacitor.getPlatform() === 'android') {
-    const result = await FirebaseAuthentication.signInWithGoogle({
-      skipNativeAuth: true,
-      useCredentialManager: false,
-    });
+    let result;
+    try {
+      result = await FirebaseAuthentication.signInWithGoogle({
+        skipNativeAuth: true,
+        useCredentialManager: false,
+      });
+    } catch (legacyErr: unknown) {
+      const errMsg = legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
+      // If legacy GoogleSignIn fails with DEVELOPER_ERROR (10:), try Android Credential Manager flow
+      if (/^10\b/.test(errMsg.trim()) || errMsg.includes('10:')) {
+        result = await FirebaseAuthentication.signInWithGoogle({
+          skipNativeAuth: true,
+          useCredentialManager: true,
+        });
+      } else {
+        throw legacyErr;
+      }
+    }
     const idToken = result.credential?.idToken;
     if (!idToken) {
       throw new Error('Google sign-in did not return an ID token.');

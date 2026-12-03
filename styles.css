@@ -627,10 +627,11 @@ html[data-theme="dark"] .tab[data-tab="archive"]:not(.active) {
 }
 
 .tab[data-user-category="true"] {
-  cursor: grab;
+  cursor: pointer;
 }
 
-.tab[data-user-category="true"]:active {
+.tab.tab-pickup-armed,
+body.dragging-tab-mode .tab[data-user-category="true"] {
   cursor: grabbing;
 }
 

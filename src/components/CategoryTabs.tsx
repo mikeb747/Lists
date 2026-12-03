@@ -35,7 +35,8 @@ export const CategoryTabs: React.FC = () => {
   const scrollVelocityRef = useRef(0);
   const momentumFrameRef = useRef<number | null>(null);
   const pointerIdRef = useRef<number | null>(null);
-  const tabElementRef = useRef<HTMLElement | null>(null);
+  const tabElementRef = useRef<HTMLButtonElement | null>(null);
+  const pressedTabIdRef = useRef<string | null>(null);
   const ghostRef = useRef<HTMLElement | null>(null);
   const pointerXRef = useRef(0);
   const pointerYRef = useRef(0);
@@ -62,6 +63,15 @@ export const CategoryTabs: React.FC = () => {
       window.cancelAnimationFrame(edgeScrollFrameRef.current);
       edgeScrollFrameRef.current = null;
     }
+  };
+
+  const captureNavPointer = (pointerId: number) => {
+    if (!tabsRef.current) return;
+    try {
+      if (!tabsRef.current.hasPointerCapture(pointerId)) {
+        tabsRef.current.setPointerCapture(pointerId);
+      }
+    } catch {}
   };
 
   const checkScroll = () => {
@@ -182,6 +192,8 @@ export const CategoryTabs: React.FC = () => {
     const tab = tabElementRef.current;
     if (!tab || pointerIdRef.current === null) return;
 
+    captureNavPointer(pointerIdRef.current);
+
     const rect = tab.getBoundingClientRect();
     const ghost = tab.cloneNode(true) as HTMLElement;
     ghost.classList.remove('tab-pickup-armed');
@@ -272,10 +284,24 @@ export const CategoryTabs: React.FC = () => {
     momentumFrameRef.current = window.requestAnimationFrame(step);
   };
 
+  const selectTabOrAction = (tabId: string) => {
+    if (tabId === 'add') {
+      openCategoryDialog(null);
+      return;
+    }
+    updateSettings({ activeTab: tabId });
+  };
+
   const finishTabGesture = (pointerId: number, cancelled = false) => {
     if (pointerIdRef.current !== pointerId) return;
     clearPressTimers();
     stopEdgeAutoScroll();
+
+    const wasScrolling = isScrollingTabsRef.current;
+    const wasDragging = Boolean(draggingCategoryIdRef.current);
+    const wasArmed = Boolean(armedCategoryIdRef.current);
+    const wasSuppressed = suppressClickRef.current;
+    const tappedTabId = pressedTabIdRef.current;
 
     if (tabsRef.current) {
       try {
@@ -295,7 +321,7 @@ export const CategoryTabs: React.FC = () => {
       ghostRef.current?.remove();
       ghostRef.current = null;
       void reorderCategories(reordered);
-    } else if (isScrollingTabsRef.current && !cancelled) {
+    } else if (wasScrolling && !cancelled) {
       startMomentumScroll();
     }
 
@@ -303,7 +329,17 @@ export const CategoryTabs: React.FC = () => {
     setArmedCategoryId(null);
     pointerIdRef.current = null;
     tabElementRef.current = null;
+    pressedTabIdRef.current = null;
     isScrollingTabsRef.current = false;
+
+    // If this was a clean tap/click on a tab (no scroll, no drag, no hold action), select it directly
+    if (!cancelled && !wasScrolling && !wasDragging && !wasArmed && !wasSuppressed && tappedTabId) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 80);
+      selectTabOrAction(tappedTabId);
+    }
   };
 
   const handleNavPointerDown = (e: React.PointerEvent<HTMLElement>) => {
@@ -328,11 +364,7 @@ export const CategoryTabs: React.FC = () => {
     suppressClickRef.current = false;
     pointerIdRef.current = e.pointerId;
     tabElementRef.current = targetButton;
-
-    // Capture pointer on the stable <nav> container so reordering child <button> elements never breaks capture
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
+    pressedTabIdRef.current = tabId;
 
     const shortHoldMs = Math.max(150, Number(settings.tabDragHoldMs) || 400);
     const longHoldMs = Math.max(shortHoldMs + 250, Number(settings.tabOptionsHoldMs) || 1000);
@@ -341,6 +373,7 @@ export const CategoryTabs: React.FC = () => {
       dragActivationTimerRef.current = window.setTimeout(() => {
         dragActivationTimerRef.current = null;
         if (pointerIdRef.current === e.pointerId && !isScrollingTabsRef.current) {
+          captureNavPointer(e.pointerId);
           armedCategoryIdRef.current = tabId;
           setArmedCategoryId(tabId);
           armedAnchorPosRef.current = { x: pointerXRef.current, y: pointerYRef.current };
@@ -420,6 +453,7 @@ export const CategoryTabs: React.FC = () => {
     if (!isScrollingTabsRef.current && !armedCategoryIdRef.current) {
       if (Math.abs(deltaX) > 5 && Math.abs(deltaX) >= Math.abs(deltaY)) {
         clearPressTimers();
+        captureNavPointer(e.pointerId);
         armedCategoryIdRef.current = null;
         setArmedCategoryId(null);
         suppressClickRef.current = true;
@@ -454,30 +488,12 @@ export const CategoryTabs: React.FC = () => {
     finishTabGesture(e.pointerId, e.type === 'pointercancel');
   };
 
-  const handleTabClick = (tabId: string, buttonEl: HTMLButtonElement) => {
+  const handleTabClick = (tabId: string) => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
       return;
     }
-    updateSettings({ activeTab: tabId });
-    // Smoothly center or reveal a partially clipped tab when tapped
-    if (tabsRef.current) {
-      const navRect = tabsRef.current.getBoundingClientRect();
-      const btnRect = buttonEl.getBoundingClientRect();
-      if (btnRect.left < navRect.left + 24 || btnRect.right > navRect.right - 24) {
-        const targetOffset =
-          buttonEl.offsetLeft - tabsRef.current.clientWidth / 2 + buttonEl.offsetWidth / 2;
-        tabsRef.current.scrollTo({ left: Math.max(0, targetOffset), behavior: 'smooth' });
-      }
-    }
-  };
-
-  const handleAddTabClick = () => {
-    if (suppressClickRef.current) {
-      suppressClickRef.current = false;
-      return;
-    }
-    openCategoryDialog(null);
+    selectTabOrAction(tabId);
   };
 
   const fadeClass = [
@@ -523,6 +539,16 @@ export const CategoryTabs: React.FC = () => {
         onPointerUp={handleNavPointerUp}
         onPointerCancel={handleNavPointerUp}
         onLostPointerCapture={handleNavPointerUp}
+        onPointerLeave={(e) => {
+          if (
+            pointerIdRef.current === e.pointerId &&
+            !isScrollingTabsRef.current &&
+            !draggingCategoryIdRef.current &&
+            !armedCategoryIdRef.current
+          ) {
+            finishTabGesture(e.pointerId, true);
+          }
+        }}
       >
         {/* All Tab */}
         <button
@@ -530,7 +556,7 @@ export const CategoryTabs: React.FC = () => {
           className={`tab ${settings.activeTab === 'all' ? 'active' : ''}`}
           data-tab="all"
           data-compact={isTabCompact('all')}
-          onClick={(e) => handleTabClick('all', e.currentTarget)}
+          onClick={() => handleTabClick('all')}
           onContextMenu={(e) => {
             e.preventDefault();
             if (e.button === 2) openCategoryActions('all');
@@ -559,7 +585,7 @@ export const CategoryTabs: React.FC = () => {
               data-compact={compact}
               data-hidden-from-tasks={hidden}
               data-tab-color={color || undefined}
-              onClick={(e) => handleTabClick(cat.id, e.currentTarget)}
+              onClick={() => handleTabClick(cat.id)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 if (e.button === 2) openCategoryActions(cat.id);
@@ -576,7 +602,7 @@ export const CategoryTabs: React.FC = () => {
           className={`tab ${settings.activeTab === 'archive' ? 'active' : ''}`}
           data-tab="archive"
           data-compact={isTabCompact('archive')}
-          onClick={(e) => handleTabClick('archive', e.currentTarget)}
+          onClick={() => handleTabClick('archive')}
           onContextMenu={(e) => {
             e.preventDefault();
             if (e.button === 2) openCategoryActions('archive');
@@ -597,7 +623,7 @@ export const CategoryTabs: React.FC = () => {
               data-tab="add"
               aria-label={showExpandedNewTab ? 'New Tab' : 'Add category'}
               title="Add new category"
-              onClick={handleAddTabClick}
+              onClick={() => handleTabClick('add')}
             >
               {showExpandedNewTab ? 'New Tab +' : '+'}
             </button>

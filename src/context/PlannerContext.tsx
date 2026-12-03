@@ -1853,9 +1853,13 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ? String(errorObject.message)
           : String(err);
       let msg = errorMessage || 'Failed to sign in';
-      if (errorCode === '10' || errorMessage.trim() === '10') {
+      if (
+        errorCode === '10' ||
+        /^10\b/.test(errorMessage.trim()) ||
+        errorMessage.includes('ApiException: 10')
+      ) {
         msg =
-          'Google sign-in configuration error (DEVELOPER_ERROR 10). Check that Google sign-in is enabled in Firebase and the Android OAuth client matches this app’s package name and signing certificate SHA-1.';
+          'Google sign-in error 10 (DEVELOPER_ERROR): Ensure SHA-1 (CF:93:CC:40:D2:59:8C:10:28:AE:BE:06:CC:26:3C:A9:E3:50:70:0B) is added to your com.mikeb747.lists Android app in Firebase Console, delete any duplicate com.mikeb747.lists app entry, and update FIREBASE_ANDROID_GOOGLE_SERVICES_JSON with a freshly downloaded google-services.json.';
       } else if (errorCode === 'auth/popup-blocked') {
         msg = 'Popup was blocked by your browser. Please allow popups.';
       } else if (errorCode === 'auth/popup-closed-by-user') {

@@ -53,18 +53,26 @@ jobs:
             echo "::error::ANDROID_DEBUG_KEYSTORE_BASE64 is not valid Base64. Recreate it from the androiddebugkey debug.keystore and replace the repository secret."
             exit 1
           fi
-          if ! keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+          cp "$HOME/.android/debug.keystore" android/app/debug.keystore
+          if ! keytool -list -keystore android/app/debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
             echo "::error::ANDROID_DEBUG_KEYSTORE_BASE64 did not decode to the default Android debug keystore. Recreate it from %USERPROFILE%\\.android\\debug.keystore and replace the repository secret."
             exit 1
           fi
-          SHA1_FINGERPRINT=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep 'SHA1:' | head -n 1 | awk '{print $2}')
-          SHA256_FINGERPRINT=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep 'SHA256:' | head -n 1 | awk '{print $2}')
+          SHA1_FINGERPRINT=$(keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey | grep 'SHA1:' | head -n 1 | awk '{print $2}')
+          SHA256_FINGERPRINT=$(keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey | grep 'SHA256:' | head -n 1 | awk '{print $2}')
+          SHA1_HEX_LOWER=$(echo "$SHA1_FINGERPRINT" | tr -d ':' | tr '[:upper:]' '[:lower:]')
           echo "Debug Keystore SHA1: $SHA1_FINGERPRINT"
           echo "Debug Keystore SHA256: $SHA256_FINGERPRINT"
           echo "### 🔑 Android Signing Fingerprints for Firebase" >> $GITHUB_STEP_SUMMARY
-          echo "Add these fingerprints to Firebase Console (**Project Settings -> General -> Your Apps -> Android App \`com.mikeb747.lists\`**) to fix Google Sign-in Error 10:" >> $GITHUB_STEP_SUMMARY
+          echo "Ensure these fingerprints are registered on the active \`com.mikeb747.lists\` Android app in Firebase Console (**Project Settings -> General -> Your Apps**) and re-download \`google-services.json\` into \`FIREBASE_ANDROID_GOOGLE_SERVICES_JSON\` if you added SHA-1 after downloading:" >> $GITHUB_STEP_SUMMARY
           echo "- **SHA-1:** \`$SHA1_FINGERPRINT\`" >> $GITHUB_STEP_SUMMARY
           echo "- **SHA-256:** \`$SHA256_FINGERPRINT\`" >> $GITHUB_STEP_SUMMARY
+          if grep -qi "$SHA1_HEX_LOWER" android/app/google-services.json; then
+            echo "- **google-services.json check:** ✅ Contains matching Android OAuth \`certificate_hash\` (\`$SHA1_HEX_LOWER\`)" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::google-services.json in FIREBASE_ANDROID_GOOGLE_SERVICES_JSON does not contain an oauth_client entry with certificate_hash $SHA1_HEX_LOWER. Re-download google-services.json from Firebase Console after adding SHA-1 and update the FIREBASE_ANDROID_GOOGLE_SERVICES_JSON secret."
+            echo "- **google-services.json check:** ⚠️ Missing Android OAuth \`certificate_hash\` (\`$SHA1_HEX_LOWER\`). Re-download \`google-services.json\` from Firebase Console and update the \`FIREBASE_ANDROID_GOOGLE_SERVICES_JSON\` secret!" >> $GITHUB_STEP_SUMMARY
+          fi
       - name: Install dependencies
         run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
       - name: Build web app and sync Android project
@@ -73,6 +81,9 @@ jobs:
         run: |
           chmod +x android/gradlew
           android/gradlew -p android assembleDebug
+          APK_SHA1=$(keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA1:' | head -n 1 | awk '{print $2}')
+          echo "Built APK Signing SHA1: $APK_SHA1"
+          echo "- **Built APK Verified SHA-1:** \`$APK_SHA1\`" >> $GITHUB_STEP_SUMMARY
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

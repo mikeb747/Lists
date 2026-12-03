@@ -6,6 +6,7 @@ android/local.properties
 android/.idea/
 android/**/build/
 android/app/google-services.json
+android/app/debug.keystore
 android/app/src/main/assets/public/
 android/app/src/main/assets/capacitor.config.json
 android/app/src/main/assets/capacitor.plugins.json
